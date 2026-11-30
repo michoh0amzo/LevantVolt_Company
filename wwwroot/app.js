@@ -12,7 +12,12 @@ function addLine(item = {}) {
   const row = el('tr'); const kind = el('select');
   for (const [value, text] of [['material','Material'],['labour','Labour'],['other','Other cost']]) { const option = el('option',text); option.value = value; kind.append(option); }
   kind.value = item.labour?'labour':(item.material??true)?'material':'other';
-  for (const node of [input(item.name ?? ''),input(item.unit ?? 'unit'),input(item.quantity ?? 1,'number'),input(item.unitCost ?? 0,'number'),kind,removeButton(row)]) { const cell=el('td'); cell.append(node); row.append(cell); }
+  const nameBox=el('textarea');nameBox.rows=2;nameBox.value=item.name??'';nameBox.setAttribute('aria-label','Item name');
+  const fields=[nameBox,input(item.unit??'unit'),input(item.quantity??1,'number'),input(item.unitCost??0,'number'),kind];
+  ['Item name','Unit','Quantity','Unit price','Cost category'].forEach((label,i)=>fields[i].setAttribute('aria-label',label));
+  for(const node of fields){const cell=el('td');cell.append(node);row.append(cell);}
+  const total=el('td');total.className='line-total';row.append(total);
+  const remove=removeButton(row);remove.textContent='×';remove.className='remove-item';remove.title='Remove item';remove.setAttribute('aria-label','Remove item');const action=el('td');action.append(remove);row.append(action);
   lines.append(row);
   filterItems();
 }
@@ -24,13 +29,13 @@ function addTax(tax = {}) {
 function data() {
   const q={}; for(const name of ['company','country','currency','language','client','description']) q[name]=field(name).value.trim();
   q.currency=q.currency.toUpperCase(); for(const name of ['waste','overhead','contingency','profit','decimals']) q[name]=Number(field(name).value);
-  q.lines=[...lines.rows].map(row=>{const [name,unit,quantity,unitCost,kind]=row.querySelectorAll('input,select'); return {name:name.value.trim(),unit:unit.value,quantity:Number(quantity.value),unitCost:Number(unitCost.value),material:kind.value==='material',labour:kind.value==='labour'};});
+  q.lines=[...lines.rows].map(row=>{const [name,unit,quantity,unitCost,kind]=row.querySelectorAll('textarea,input,select'); return {name:name.value.trim(),unit:unit.value,quantity:Number(quantity.value),unitCost:Number(unitCost.value),material:kind.value==='material',labour:kind.value==='labour'};});
   q.taxes=[...taxes.children].map(row=>{const [name,rate,compound]=row.querySelectorAll('input');return {name:name.value.trim(),rate:Number(rate.value),compound:compound.checked};}); return q;
 }
 async function api(path, body) { const res=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); const result=await res.json().catch(()=>({})); if(!res.ok) throw Error(result.error || (res.status===404?'Request not found or access code incorrect.':'Request failed ('+res.status+').')); return result; }
 const money=(n,q)=>new Intl.NumberFormat(undefined,{minimumFractionDigits:q.decimals,maximumFractionDigits:q.decimals}).format(n)+' '+q.currency;
 function renderTotals(container,t,q){container.replaceChildren(); const rows=[['Materials',t.materials],['Labour / other',t.other],['Waste',t.waste],['Overhead',t.overhead],['Contingency',t.contingency],['Profit markup',t.profit],['Subtotal',t.subtotal],...t.taxes.map(x=>[x.name,x.amount]),['Total',t.total]];for(const [label,value] of rows){const r=el('div');r.className='amount'+(label==='Total'?' grand':'');r.append(el('span',label),el('strong',money(value,q)));container.append(r);}}
-async function calculate(save=false){if(!form.reportValidity())return;if([...lines.rows].some(r=>r.querySelectorAll('input')[3].value===''))throw Error('Fill in missing unit costs before calculating.');const q=data();const t=await api('/api/calculate',q);renderTotals(document.querySelector('#totals'),t,q);const budget=Number($('budget').value);$('budgetNotice').textContent=budget>0?(t.total>budget?'Over budget by '+money(t.total-budget,q)+'. Review optional work and supplier alternatives.':'Within budget; remaining '+money(budget-t.total,q)):'No budget specified.';if(save){const r=await api('/api/projects',project());$('trackId').value=r.id;$('trackToken').value=r.token;status.textContent='Submitted for company review. Copy your request ID and private access code from Track your request.';$('tracking').textContent='Request pending. Store your code securely.';}else status.textContent='Preliminary estimate only.';return {q,t};}
+async function calculate(save=false){if(!form.reportValidity())return;if([...lines.rows].some(r=>r.querySelectorAll('textarea,input')[3].value===''))throw Error('Fill in missing unit costs before calculating.');const q=data();const t=await api('/api/calculate',q);renderTotals(document.querySelector('#totals'),t,q);const budget=Number($('budget').value);$('budgetNotice').textContent=budget>0?(t.total>budget?'Over budget by '+money(t.total-budget,q)+'. Review optional work and supplier alternatives.':'Within budget; remaining '+money(budget-t.total,q)):'No budget specified.';if(save){const r=await api('/api/projects',project());$('trackId').value=r.id;$('trackToken').value=r.token;status.textContent='Submitted for company review. Copy your request ID and private access code from Track your request.';$('tracking').textContent='Request pending. Store your code securely.';}else status.textContent='Preliminary estimate only.';return {q,t};}
 function error(e){status.textContent=e.message;}
 form.onsubmit=e=>{e.preventDefault();calculate().catch(error);};
 document.querySelector('#save').onclick=()=>calculate(true).catch(error);
@@ -40,16 +45,17 @@ const $ = id => document.getElementById(id);
 function filterItems(){
   const query=normalizeText($('itemSearch').value), type=$('itemType').value, sort=$('itemSort').value;
   const rows=[...lines.rows]; if(sort)rows.sort((a,b)=>{
-    const aa=a.querySelectorAll('input'),bb=b.querySelectorAll('input');
+    const aa=a.querySelectorAll('textarea,input'),bb=b.querySelectorAll('textarea,input');
     return sort==='name'?aa[0].value.localeCompare(bb[0].value): (Number(aa[3].value)-Number(bb[3].value))*(sort==='high'?-1:1);
   });
-  let count=0;
-  for(const row of rows){if(sort)lines.append(row);row.hidden=!!(query&&!normalizeText(row.cells[0].querySelector('input').value).includes(query)||type&&row.querySelector('select').value!==type);if(!row.hidden)count++;}
-  $('itemCount').textContent=count+' / '+rows.length+' items';
+  let count=0,direct=0;
+  for(const row of rows){if(sort)lines.append(row);row.hidden=!!(query&&!normalizeText(row.cells[0].querySelector('textarea').value).includes(query)||type&&row.querySelector('select').value!==type);if(!row.hidden)count++;const f=row.querySelectorAll('textarea,input');const amount=Number(f[2].value)*Number(f[3].value);if(Number.isFinite(amount))direct+=amount;row.querySelector('.line-total').textContent=Number.isFinite(amount)?amount.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):'—';}
+  $('itemCount').textContent=count+' / '+rows.length+' items';$('directTotal').textContent=direct.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2})+' '+field('currency').value;
 }
 function normalizeText(value){return String(value??'').normalize('NFKD').replace(/\p{Diacritic}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();}
 for(const id of ['itemSearch','itemType','itemSort'])$(id).addEventListener('input',filterItems);
 lines.addEventListener('change',filterItems);
+lines.addEventListener('input',e=>{if(e.target.type==='number'){const row=e.target.closest('tr');const f=row.querySelectorAll('textarea,input');row.querySelector('.line-total').textContent=(Number(f[2].value)*Number(f[3].value)).toFixed(2);}});
 $('showToken').onclick=()=>{const visible=$('trackToken').type==='password';$('trackToken').type=visible?'text':'password';$('showToken').textContent=visible?'Hide access code':'Show access code';$('showToken').setAttribute('aria-pressed',String(visible));};
 $('copyTrack').onclick=async()=>{try{const id=$('trackId').value.trim(),token=$('trackToken').value.trim();if(!id||!token)throw Error('Enter both tracking credentials first.');await navigator.clipboard.writeText('Request ID: '+id+'\nPrivate access code: '+token);$('trackNotice').textContent='Credentials copied. Store them privately.';}catch(e){$('trackNotice').textContent=e.message;}};
 let answers = [], packages = [], planInput = null, clarificationRounds = 0;
@@ -143,9 +149,9 @@ $('estimate').onclick=async e=>{
     $('planNotes').textContent='Estimating selected scope…'; const r=await api('/api/intake',request);
     if(r.questions.length){$('planNotes').textContent='Unresolved information: '+r.questions.map(q=>q.prompt).join('; ')+'. Review before company approval.'; if(!r.lines.length)return;}
     if(!r.lines.length)throw Error('No estimate items returned. Review your scope.');
-    if([...lines.rows].some(row=>row.cells[0].querySelector('input').value.trim()) && !confirm('Replace the current estimate rows with the selected project scope?'))return;
+    if([...lines.rows].some(row=>row.cells[0].querySelector('textarea').value.trim()) && !confirm('Replace the current estimate rows with the selected project scope?'))return;
     lines.replaceChildren();
-    for(const item of r.lines){addLine(item);const row=lines.lastElementChild;row.title=item.basis || 'AI planning allowance; verify locally'; if(item.unitCost==null)row.querySelectorAll('input')[3].value='';}
+    for(const item of r.lines){addLine(item);const row=lines.lastElementChild;row.title=item.basis || 'AI planning allowance; verify locally'; if(item.unitCost==null)row.querySelectorAll('textarea,input')[3].value='';}
     if(r.workforce?.length){$('crew').replaceChildren();r.workforce.forEach(addCrew);}
     $('planNotes').textContent=[r.summary,r.schedule,...r.warnings,...r.questions.map(q=>'To verify: '+q.prompt),'AI prices are unverified planning allowances. Fill in missing unit costs and verify every quantity and price.'].filter(Boolean).join('\n');
     $('lines').scrollIntoView({behavior:'smooth',block:'center'});
@@ -162,21 +168,22 @@ $('matchSuppliers').onclick=async()=>{try{
   const [suppliers,products]=await Promise.all([api('/api/suppliers'),api('/api/products')]);
   const out=$('matches');out.replaceChildren();const q=data(),location=$('location').value.trim()+' '+q.country;
   for(const row of lines.rows){
-    const [name,unit,quantity,cost,kind]=row.querySelectorAll('input,select');if(kind.value!=='material'||!name.value.trim())continue;
-    const card=el('div');card.className='package';card.append(el('strong',name.value));
+    const [name,unit,quantity,cost,kind]=row.querySelectorAll('textarea,input,select');if(kind.value!=='material'||!name.value.trim())continue;
+    const card=el('article');card.className='source-card';card.append(el('h3',name.value));
     const keys=terms(name.value);
     const matches=suppliers.filter(s=>areaMatch(s.area,location)&&(
       s.keywords.split(',').some(k=>{const n=normalizeText(k);return n&&keys.some(t=>t.includes(n));})||
       products.some(o=>o.supplierId===s.id&&terms(o.name).some(t=>keys.includes(t)))));
+    card.dataset.matched=String(matches.length>0);card.dataset.sponsored=String(matches.some(s=>s.sponsored));card.dataset.available='false';
     for(const s of matches){
-      const p=el('p',s.name+(s.sponsored?' · Sponsored':'')+' · '+s.area+' ');
+      const p=el('p',s.name+' · '+s.area+' ');p.className='source-supplier';if(s.sponsored){const tag=el('span','Sponsored');tag.className='sponsor-tag';p.append(tag);}
       if(/^https:\/\//i.test(s.website))p.append(link('Visit supplier',s.website));card.append(p);
       for(const offer of products.filter(o=>o.supplierId===s.id&&o.currency===q.currency&&terms(o.name).some(t=>keys.includes(t)||keys.some(k=>k.includes(t))))){
-        const p=el('p',offer.name+': '+offer.price+' '+offer.currency+'/'+offer.unit+' · '+(offer.available?'Recorded available':'Recorded unavailable')+' · checked '+offer.checkedOn+' ');
+        const p=el('div');p.className='source-offer';const info=el('div');info.append(el('strong',offer.name),el('small',(offer.available?'Recorded available':'Recorded unavailable')+' · checked '+offer.checkedOn));const price=el('strong',offer.price+' '+offer.currency+'/'+offer.unit);price.className='offer-price';p.append(info,price);if(offer.available)card.dataset.available='true';
         if(/^https:\/\//i.test(offer.url))p.append(link('Product',offer.url));
         if(offer.available&&unitKey(unit.value)===unitKey(offer.unit)){
-          const b=el('button','Apply catalog price');b.type='button';b.className='secondary';
-          b.onclick=()=>{if(!row.isConnected||!confirm('Confirm this offer matches the entire item specification and unit. Apply recorded price?'))return;cost.value=offer.price;row.title='Catalog: '+s.name+' · '+offer.name+' · checked '+offer.checkedOn;filterItems();$('status').textContent='Catalog price applied. Recalculate quote.';};p.append(b);
+          const b=el('button','Apply catalog price');b.type='button';b.className='action-split apply-price';b.prepend(el('span','↳'));
+          b.onclick=()=>{if(!row.isConnected||!confirm('Confirm this offer matches the entire item specification and unit. Apply recorded price?'))return;cost.value=offer.price;row.title='Catalog: '+s.name+' · '+offer.name+' · checked '+offer.checkedOn;filterItems();b.textContent='✓ Price applied';b.classList.add('applied');$('status').textContent='Catalog price applied. Recalculate quote.';};p.append(b);
         }else p.append(el('span',' · Review availability or unit conversion before pricing.'));
         card.append(p);
       }
@@ -184,7 +191,10 @@ $('matchSuppliers').onclick=async()=>{try{
     if(!matches.length)card.append(el('p','No matching registered supplier in this area.'));
     const query=encodeURIComponent(name.value+' supplier '+location);card.append(link('Search web','https://www.google.com/search?q='+query),el('span',' · '),link('Search maps','https://www.google.com/maps/search/?api=1&query='+query));out.append(card);
   }
+  filterSources();
 }catch(e){$('matches').textContent=e.message;}};
+function filterSources(){const query=normalizeText($('sourceSearch').value),mode=$('sourceFilter').value;let visible=0;const cards=[...$('matches').querySelectorAll('.source-card')];for(const card of cards){const match=mode==='unmatched'?card.dataset.matched==='false':!mode||card.dataset[mode]==='true';card.hidden=!match||!normalizeText(card.textContent).includes(query);if(!card.hidden)visible++;}$('sourceCount').textContent=visible+' / '+cards.length+' materials';}
+for(const id of ['sourceSearch','sourceFilter'])$(id).addEventListener('input',filterSources);
 function addCrew(n={}){const row=el('div');row.className='tax';const trade=input(n.trade||'');trade.placeholder='Trade (e.g. Electrician)';const count=input(n.workers||1,'number');count.min=1;const days=input(n.days||1,'number');days.min=1;row.append(trade,count,days,removeButton(row));$('crew').append(row);}
 $('addCrew').onclick=()=>addCrew();
 function project(){return {customer:field('client').value,email:$('email').value,location:$('location').value,quote:data(),workforce:[...$('crew').children].map(r=>{const [t,w,d]=r.querySelectorAll('input');return {trade:t.value,workers:Number(w.value),days:Number(d.value)};}),budget:Number($('budget').value)||null,maxWorkers:Number($('maxWorkers').value),earliest:$('earliest').value,deadline:$('deadline').value||null};}
