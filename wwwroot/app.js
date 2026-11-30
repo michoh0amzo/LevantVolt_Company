@@ -20,6 +20,7 @@ function addLine(item = {}) {
   const remove=removeButton(row);remove.textContent='×';remove.className='remove-item';remove.title='Remove item';remove.setAttribute('aria-label','Remove item');const action=el('td');action.append(remove);row.append(action);
   lines.append(row);
   filterItems();
+  return row;
 }
 function addTax(tax = {}) {
   const row=el('div'); row.className='tax'; const name=input(tax.name ?? 'Tax'); const rate=input(tax.rate ?? 0,'number');
@@ -151,7 +152,8 @@ $('estimate').onclick=async e=>{
     if(!r.lines.length)throw Error('No estimate items returned. Review your scope.');
     if([...lines.rows].some(row=>row.cells[0].querySelector('textarea').value.trim()) && !confirm('Replace the current estimate rows with the selected project scope?'))return;
     lines.replaceChildren();
-    for(const item of r.lines){addLine(item);const row=lines.lastElementChild;row.title=item.basis || 'AI planning allowance; verify locally'; if(item.unitCost==null)row.querySelectorAll('textarea,input')[3].value='';}
+    for(const item of r.lines){const row=addLine(item);row.title=item.basis || 'AI planning allowance; verify locally'; if(item.unitCost==null)row.querySelectorAll('textarea,input')[3].value='';}
+    filterItems();
     if(r.workforce?.length){$('crew').replaceChildren();r.workforce.forEach(addCrew);}
     $('planNotes').textContent=[r.summary,r.schedule,...r.warnings,...r.questions.map(q=>'To verify: '+q.prompt),'AI prices are unverified planning allowances. Fill in missing unit costs and verify every quantity and price.'].filter(Boolean).join('\n');
     $('lines').scrollIntoView({behavior:'smooth',block:'center'});
