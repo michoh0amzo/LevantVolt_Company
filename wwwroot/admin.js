@@ -1,10 +1,10 @@
 'use strict';
 const $=id=>document.getElementById(id), el=(tag,text)=>{const n=document.createElement(tag);if(text!==undefined)n.textContent=text;return n;};
-const message=t=>{$('message').textContent=t;};
+const message=t=>{ $('message').textContent=t; const dialog=$('projectDetail'); if(dialog?.open){let feedback=$('detailMessage');if(!feedback){feedback=el('p');feedback.id='detailMessage';feedback.className='review-feedback';feedback.setAttribute('role','status');$('detailBody').prepend(feedback);}feedback.textContent=t;} };
 async function api(path,body){const res=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});const r=await res.json().catch(()=>({}));if(!res.ok)throw Error(r.error||`Request failed (${res.status})`);return r;}
 function values(form){const result={};for(const f of form.elements){if(!f.name)continue;result[f.name]=f.type==='checkbox'?f.checked:f.type==='number'?Number(f.value):f.value;}return result;}
 function fill(form,data){for(const f of form.elements){if(!f.name||!(f.name in data))continue;if(f.type==='checkbox')f.checked=data[f.name];else f.value=data[f.name]??'';}}
-function button(text,fn){const b=el('button',text);b.type='button';b.className='secondary';b.onclick=async()=>{try{await fn();}catch(e){message(e.message);}};return b;}
+function button(text,fn){const b=el('button',text);b.type='button';b.className='secondary';b.onclick=async()=>{b.disabled=true;try{await fn();}catch(e){message(e.message);}finally{b.disabled=false;}};return b;}
 function input(value,type='text'){const i=el('input');i.type=type;i.value=value??'';if(type==='number')i.step='any';return i;}
 function addTax(t={}){const r=el('div');r.className='tax';const name=input(t.name||'Tax'),rate=input(t.rate||0,'number'),compound=input('','checkbox');compound.checked=!!t.compound;const label=el('label','Compound');label.append(compound);r.append(name,rate,label,button('Remove',()=>r.remove()));$('taxRows').append(r);}
 $('addTax').onclick=()=>addTax();
