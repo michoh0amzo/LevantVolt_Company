@@ -172,10 +172,12 @@ $('estimate').onclick=async e=>{
 // Supplier records are managed by the company, never invented by AI.
 function link(label,url){const a=el('a',label);a.href=url;a.target='_blank';a.rel='noopener noreferrer';return a;}
 // Candidate matching is advisory: a customer must confirm product specifications and units.
-const aliases=[['cable electrique','electrical cable','wiring'],['prise electrique','prises electriques','electrical outlet'],['disjoncteur','disjoncteurs','circuit breaker'],['eclairage','encastre led','encastres led','spot led','spots led','led spotlight'],['carrelage','floor tiles'],['peinture','interior paint'],['armoire','armoires','kitchen cabinet'],['comptoir','countertop'],['evier','kitchen sink'],['robinet','kitchen faucet'],['panneau solaire','solar panel'],['batterie','battery'],['silicone','sealant']];
-function terms(value){const n=normalizeText(value);return [n,...aliases.filter(group=>group.some(a=>n.includes(a))).flat()];}
+const aliases=[['cable electrique','electrical cable','wiring'],['prise electrique','prises electriques','electrical outlet'],['disjoncteur','disjoncteurs','circuit breaker'],['eclairage','encastre led','encastres led','spot led','spots led','led spotlight'],['carrelage','floor tiles','ceramic tiles'],['colle a carrelage','tile adhesive','thinset'],['joint de carrelage','grout'],['enduit','filler','plaster'],['appret','primer'],['panneaux decoratifs en bois','wood wall panels'],['peinture','interior paint'],['armoire','armoires','kitchen cabinet'],['comptoir','countertop'],['evier','kitchen sink'],['robinet','kitchen faucet'],['panneau solaire','solar panel'],['batterie','battery'],['silicone','sealant']];
+function terms(value){const n=normalizeText(value);const groups=aliases.filter(group=>group.some(a=>(' '+n+' ').includes(' '+a+' ')));const specific=groups.filter(g=>g!==aliases.find(a=>a[0]==='carrelage')||!groups.some(x=>['colle a carrelage','joint de carrelage'].includes(x[0])));return [n,...specific.flat()];}
+function exactProduct(name,offer){const n=normalizeText(name),o=normalizeText(offer);if(n===o)return true;const a=terms(name).slice(1),b=terms(offer).slice(1);return a.length>0&&b.length>0&&a.some(x=>b.includes(x))&&!/\b(et|and|avec|with)\b/.test(n);}
+
 function unitKey(v){const n=normalizeText(v);return ['piece','pieces','unite','unites','unit','units'].includes(n)?'piece':['m','metre','metres','meter','meters'].includes(n)?'m':['m2','m 2','metre carre','metres carres'].includes(n)?'m2':n;}
-function areaMatch(area,location){const a=normalizeText(area), l=normalizeText(location);if(a==='worldwide')return true;const city=normalizeText(String(area).split(',')[0]);return !!city&&(' '+l+' ').includes(' '+city+' ');}
+function areaMatch(area,location){const a=normalizeText(area), l=normalizeText(location);if(a==='worldwide')return true;return String(area).split(';').some(part=>{const city=normalizeText(part.split(',')[0]);return city==='worldwide'||!!city&&(' '+l+' ').includes(' '+city+' ');});}
 $('matchSuppliers').onclick=async()=>{try{
   const [suppliers,products]=await Promise.all([api('/api/suppliers'),api('/api/products')]);
   const out=$('matches');out.replaceChildren();const q=data(),location=$('location').value.trim()+' '+q.country;
@@ -190,7 +192,7 @@ $('matchSuppliers').onclick=async()=>{try{
     for(const s of matches){
       const p=el('p',s.name+' · '+s.area+' ');p.className='source-supplier';if(s.sponsored){const tag=el('span','Sponsored');tag.className='sponsor-tag';p.append(tag);}
       if(/^https:\/\//i.test(s.website))p.append(link('Visit supplier',s.website));card.append(p);
-      for(const offer of products.filter(o=>o.supplierId===s.id&&o.currency===q.currency&&terms(o.name).some(t=>keys.includes(t)||keys.some(k=>k.includes(t))))){
+      for(const offer of products.filter(o=>o.supplierId===s.id&&o.currency===q.currency&&exactProduct(name.value,o.name)).sort((a,b)=>Number(b.available)-Number(a.available)||a.price-b.price)){
         const p=el('div');p.className='source-offer';const info=el('div');info.append(el('strong',offer.name),el('small',(offer.available?'Recorded available':'Recorded unavailable')+' · checked '+offer.checkedOn));const price=el('strong',offer.price+' '+offer.currency+'/'+offer.unit);price.className='offer-price';p.append(info,price);if(offer.available)card.dataset.available='true';
         if(/^https:\/\//i.test(offer.url))p.append(link('Product',offer.url));
         if(offer.available&&unitKey(unit.value)===unitKey(offer.unit)){
