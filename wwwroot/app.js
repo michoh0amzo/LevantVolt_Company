@@ -96,14 +96,24 @@ function showQuestions(questions) {
   }
 }
 function showPackages(items) {
-  packages=items; $('packages').replaceChildren(); $('scope').hidden=!items.length;
-  for (const p of items) {
+  packages=items.map((p,i)=>({...p,id:p.id||'package-'+(i+1)})); $('packages').replaceChildren(); $('scope').hidden=!items.length;
+  for (const p of packages) {
     const card=el('div'); card.className='package'; const label=el('label');
-    const check=input('','checkbox'); check.checked=true;
+    const check=input('','checkbox'); check.checked=true;check.disabled=!!p.essential;
+    check.onchange=()=>{try{enforcePackages();}catch(e){$('planNotes').textContent=e.message;}};
     label.append(check,el('strong',p.name+(p.essential?' · Essential / prerequisite':'')));
     card.append(label,el('p',p.description)); const ul=el('ul');
-    for(const d of p.details || []) ul.append(el('li',d)); card.append(ul); $('packages').append(card);
+    for(const d of p.details || []) ul.append(el('li',d)); card.append(ul);if(p.dependsOn?.length)card.append(el('small','Requires: '+p.dependsOn.map(id=>packages.find(x=>x.id===id)?.name||id).join(', '))); $('packages').append(card);
   }
+}
+function enforcePackages(){
+ const byId=new Map(packages.map((p,i)=>[p.id,{p,i}]));
+ if(byId.size!==packages.length)throw Error('Duplicate package identifiers. Analyze again.');
+ const checked=new Set(),visiting=new Set();
+ function visit(id){if(visiting.has(id))throw Error('Circular scope dependency. Analyze again.');if(checked.has(id))return;const item=byId.get(id);if(!item)throw Error('Unknown prerequisite: '+id);visiting.add(id);for(const dep of item.p.dependsOn||[])visit(dep);visiting.delete(id);checked.add(id);}
+ packages.forEach((p,i)=>{if(p.essential||$('packages').children[i].querySelector('input').checked)visit(p.id);});
+ for(const id of checked)$('packages').children[byId.get(id).i].querySelector('input').checked=true;
+ return packages.filter(p=>checked.has(p.id));
 }
 async function plan(button, reset) {
   button.disabled=true;
@@ -142,7 +152,7 @@ $('estimate').onclick=async e=>{
   const b=e.currentTarget;b.disabled=true;
   try {
     if($('questions').children.length) throw Error('Answer or mark the remaining questions Unknown, then update the analysis first.');
-    const selected=packages.filter((p,i)=>$('packages').children[i].querySelector('input').checked);
+    const selected=enforcePackages();
     if(!selected.length) throw Error('Choose at least one work package.');
     if(packages.some(p=>p.essential&&!selected.includes(p))&&!confirm('Essential work was excluded. Continue with an incomplete scope?'))return;
     const request=intake('estimate',JSON.stringify(selected));
@@ -154,7 +164,7 @@ $('estimate').onclick=async e=>{
     lines.replaceChildren();
     for(const item of r.lines){const row=addLine(item);row.title=item.basis || 'AI planning allowance; verify locally'; if(item.unitCost==null)row.querySelectorAll('textarea,input')[3].value='';}
     filterItems();
-    if(r.workforce?.length){$('crew').replaceChildren();r.workforce.forEach(addCrew);}
+    $('crew').replaceChildren();(r.workforce||[]).forEach(addCrew);clearSchedule();
     $('planNotes').textContent=[r.summary,r.schedule,...r.warnings,...r.questions.map(q=>'To verify: '+q.prompt),'AI prices are unverified planning allowances. Fill in missing unit costs and verify every quantity and price.'].filter(Boolean).join('\n');
     $('lines').scrollIntoView({behavior:'smooth',block:'center'});
   }catch(err){$('planNotes').textContent=err.message;}finally{b.disabled=false;}
