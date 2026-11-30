@@ -6,7 +6,7 @@ const lines = document.querySelector('#lines');
 const taxes = document.querySelector('#taxes');
 const el = (tag, text) => { const n = document.createElement(tag); if (text !== undefined) n.textContent = text; return n; };
 function input(value, type = 'text') { const n = el('input'); n.type = type; n.value = value; if (type === 'number') { n.min = '0'; n.step = 'any'; } return n; }
-function removeButton(row) { const b = el('button', 'Remove'); b.type = 'button'; b.className = 'secondary'; b.onclick = () => row.remove(); return b; }
+function removeButton(row) { const b = el('button', 'Remove'); b.type = 'button'; b.className = 'secondary'; b.onclick = () => {row.remove();if(row.tagName==='TR')filterItems();}; return b; }
 // Editable estimate rows, including labour and other direct costs.
 function addLine(item = {}) {
   const row = el('tr'); const kind = el('select');
@@ -14,6 +14,7 @@ function addLine(item = {}) {
   kind.value = item.labour?'labour':(item.material??true)?'material':'other';
   for (const node of [input(item.name ?? ''),input(item.unit ?? 'unit'),input(item.quantity ?? 1,'number'),input(item.unitCost ?? 0,'number'),kind,removeButton(row)]) { const cell=el('td'); cell.append(node); row.append(cell); }
   lines.append(row);
+  filterItems();
 }
 function addTax(tax = {}) {
   const row=el('div'); row.className='tax'; const name=input(tax.name ?? 'Tax'); const rate=input(tax.rate ?? 0,'number');
@@ -26,7 +27,7 @@ function data() {
   q.lines=[...lines.rows].map(row=>{const [name,unit,quantity,unitCost,kind]=row.querySelectorAll('input,select'); return {name:name.value.trim(),unit:unit.value,quantity:Number(quantity.value),unitCost:Number(unitCost.value),material:kind.value==='material',labour:kind.value==='labour'};});
   q.taxes=[...taxes.children].map(row=>{const [name,rate,compound]=row.querySelectorAll('input');return {name:name.value.trim(),rate:Number(rate.value),compound:compound.checked};}); return q;
 }
-async function api(path, body) { const res=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); const result=await res.json().catch(()=>({})); if(!res.ok) throw Error(result.error || 'Request failed.'); return result; }
+async function api(path, body) { const res=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); const result=await res.json().catch(()=>({})); if(!res.ok) throw Error(result.error || (res.status===404?'Request not found or access code incorrect.':'Request failed ('+res.status+').')); return result; }
 const money=(n,q)=>new Intl.NumberFormat(undefined,{minimumFractionDigits:q.decimals,maximumFractionDigits:q.decimals}).format(n)+' '+q.currency;
 function renderTotals(container,t,q){container.replaceChildren(); const rows=[['Materials',t.materials],['Labour / other',t.other],['Waste',t.waste],['Overhead',t.overhead],['Contingency',t.contingency],['Profit markup',t.profit],['Subtotal',t.subtotal],...t.taxes.map(x=>[x.name,x.amount]),['Total',t.total]];for(const [label,value] of rows){const r=el('div');r.className='amount'+(label==='Total'?' grand':'');r.append(el('span',label),el('strong',money(value,q)));container.append(r);}}
 async function calculate(save=false){if(!form.reportValidity())return;if([...lines.rows].some(r=>r.querySelectorAll('input')[3].value===''))throw Error('Fill in missing unit costs before calculating.');const q=data();const t=await api('/api/calculate',q);renderTotals(document.querySelector('#totals'),t,q);if(save){const r=await api('/api/projects',project());$('trackId').value=r.id;$('trackToken').value=r.token;status.textContent='Submitted for company review. Copy your request ID and private access code from Track your request.';$('tracking').textContent='Request pending. Store your code securely.';}else status.textContent='Preliminary estimate only.';return {q,t};}
@@ -36,6 +37,21 @@ document.querySelector('#save').onclick=()=>calculate(true).catch(error);
 document.querySelector('#add').onclick=()=>addLine();
 // The planner separates clarification, scope selection and pricing.
 const $ = id => document.getElementById(id);
+function filterItems(){
+  const query=normalizeText($('itemSearch').value), type=$('itemType').value, sort=$('itemSort').value;
+  const rows=[...lines.rows]; if(sort)rows.sort((a,b)=>{
+    const aa=a.querySelectorAll('input'),bb=b.querySelectorAll('input');
+    return sort==='name'?aa[0].value.localeCompare(bb[0].value): (Number(aa[3].value)-Number(bb[3].value))*(sort==='high'?-1:1);
+  });
+  let count=0;
+  for(const row of rows){if(sort)lines.append(row);row.hidden=!!(query&&!normalizeText(row.cells[0].querySelector('input').value).includes(query)||type&&row.querySelector('select').value!==type);if(!row.hidden)count++;}
+  $('itemCount').textContent=count+' / '+rows.length+' items';
+}
+function normalizeText(value){return String(value??'').normalize('NFKD').replace(/\p{Diacritic}/gu,'').toLowerCase().replace(/[^\p{L}\p{N}]+/gu,' ').trim();}
+for(const id of ['itemSearch','itemType','itemSort'])$(id).addEventListener('input',filterItems);
+lines.addEventListener('change',filterItems);
+$('showToken').onclick=()=>{const visible=$('trackToken').type==='password';$('trackToken').type=visible?'text':'password';$('showToken').textContent=visible?'Hide access code':'Show access code';$('showToken').setAttribute('aria-pressed',String(visible));};
+$('copyTrack').onclick=async()=>{try{const id=$('trackId').value.trim(),token=$('trackToken').value.trim();if(!id||!token)throw Error('Enter both tracking credentials first.');await navigator.clipboard.writeText('Request ID: '+id+'\nPrivate access code: '+token);$('trackNotice').textContent='Credentials copied. Store them privately.';}catch(e){$('trackNotice').textContent=e.message;}};
 let answers = [], packages = [], planInput = null, clarificationRounds = 0;
 const normalizeQuestion = value => String(value ?? '').normalize('NFKD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 function intake(stage, selectedScope = '') {
@@ -112,7 +128,7 @@ $('estimate').onclick=async e=>{
     $('planNotes').textContent='Estimating selected scope…'; const r=await api('/api/intake',request);
     if(r.questions.length){$('planNotes').textContent='Unresolved information: '+r.questions.map(q=>q.prompt).join('; ')+'. Review before company approval.'; if(!r.lines.length)return;}
     if(!r.lines.length)throw Error('No estimate items returned. Review your scope.');
-    if(lines.rows.length && !confirm('Replace the current estimate rows with the selected project scope?'))return;
+    if([...lines.rows].some(row=>row.cells[0].querySelector('input').value.trim()) && !confirm('Replace the current estimate rows with the selected project scope?'))return;
     lines.replaceChildren();
     for(const item of r.lines){addLine(item);const row=lines.lastElementChild;row.title=item.basis || 'AI planning allowance; verify locally'; if(item.unitCost==null)row.querySelectorAll('input')[3].value='';}
     if(r.workforce?.length){$('crew').replaceChildren();r.workforce.forEach(addCrew);}
@@ -127,7 +143,7 @@ function addCrew(n={}){const row=el('div');row.className='tax';const trade=input
 $('addCrew').onclick=()=>addCrew();
 function project(){return {customer:field('client').value,email:$('email').value,location:$('location').value,quote:data(),workforce:[...$('crew').children].map(r=>{const [t,w,d]=r.querySelectorAll('input');return {trade:t.value,workers:Number(w.value),days:Number(d.value)};}),maxWorkers:Number($('maxWorkers').value),earliest:$('earliest').value,deadline:$('deadline').value||null};}
 $('preview').onclick=async()=>{try{const r=await api('/api/preview',project());$('schedule').textContent=r.feasible?`${r.start} to ${r.end} · registered crew cost ${r.labourCost} ${data().currency}. Provisional only; company approval required.`:r.message;}catch(e){$('schedule').textContent=e.message;}};
-$('track').onclick=async()=>{try{const r=await api('/api/track',{id:$('trackId').value,token:$('trackToken').value});$('tracking').replaceChildren(el('h3',r.status),el('p',r.start?`${r.start} to ${r.end}`:'No confirmed schedule yet.'));renderTotals($('tracking'),r.totals,r.quote);const h=el('h3',r.status+' · '+(r.start?`${r.start} to ${r.end}`:'No confirmed schedule'));$('tracking').prepend(h);}catch(e){$('tracking').textContent=e.message;}};
+$('track').onclick=async()=>{try{if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test($('trackId').value.trim())||!/^[0-9a-f]{64}$/i.test($('trackToken').value.trim()))throw Error('Enter the 36-character request ID and 64-character access code.');const r=await api('/api/track',{id:$('trackId').value.trim(),token:$('trackToken').value.trim().toUpperCase()});$('tracking').replaceChildren(el('h3',r.status),el('p',r.start?`${r.start} to ${r.end}`:'No confirmed schedule yet.'));renderTotals($('tracking'),r.totals,r.quote);const h=el('h3',r.status+' · '+(r.start?`${r.start} to ${r.end}`:'No confirmed schedule'));$('tracking').prepend(h);}catch(e){$('tracking').textContent=e.message;}};
 // Print uses the current server-calculated totals, not stale browser values.
 document.querySelector('#print').onclick=async()=>{try{const result=await calculate();if(!result)return;const {q,t}=result;const p=document.querySelector('#printout');p.replaceChildren(el('h1',q.company),el('h2','Quotation'),el('p',q.client+' | '+q.country),el('p',q.description));const table=el('table');const header=el('tr');for(const name of ['Item','Unit','Quantity','Unit cost'])header.append(el('th',name));table.append(header);for(const item of q.lines){const row=el('tr');for(const value of [item.name,item.unit,item.quantity,money(item.unitCost,q)])row.append(el('td',value));table.append(row);}p.append(table);const total=el('div');renderTotals(total,t,q);p.append(total);window.print();}catch(err){error(err);}};
 addLine();addCrew();$('earliest').value=new Date(Date.now()-new Date().getTimezoneOffset()*60000).toISOString().slice(0,10);
