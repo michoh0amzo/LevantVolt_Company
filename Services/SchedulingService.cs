@@ -2,6 +2,11 @@ using LevantVolt.Models;
 namespace LevantVolt.Services;
 public static class SchedulingService
 {
+    private static string TradeKey(string value)
+    {
+        var key = string.Concat(value.Normalize(System.Text.NormalizationForm.FormD).Where(c => System.Globalization.CharUnicodeInfo.GetUnicodeCategory(c) != System.Globalization.UnicodeCategory.NonSpacingMark)).Trim().ToLowerInvariant();
+        return key switch { "electricien" or "electricienne" => "electrician", "plombier" => "plumber", "menuisier" or "charpentier" => "carpenter", "manœuvre" or "manoeuvre" or "ouvrier general" => "general labourer", "installateur solaire" => "solar installer", "peintre" => "painter", "carreleur" => "tile installer", "technicien cvc" => "hvac technician", _ => key };
+    }
     // Conservative sequential trade scheduling; weekends and registered absences are excluded.
     public static ScheduleResult Plan(List<Worker> workers, List<Booking> bookings, List<TradeNeed> needs, int maxWorkers, DateOnly earliest, DateOnly? deadline, DateOnly today)
     {
@@ -14,7 +19,7 @@ public static class SchedulingService
         var result=new List<Assignment>(); var cursor=earliest;
         foreach(var need in needs)
         {
-            var eligible=workers.Where(w=>w.Active && string.Equals(w.Trade.Trim(),need.Trade.Trim(),StringComparison.OrdinalIgnoreCase)).OrderBy(w=>w.Id).ToList();
+            var eligible=workers.Where(w=>w.Active && TradeKey(w.Trade)==TradeKey(need.Trade)).OrderBy(w=>w.Id).ToList();
             if(eligible.Count<need.Workers) return Fail($"Not enough registered {need.Trade} workers. Company must arrange subcontractors or revise scope.");
             bool found=false;
             for(var candidate=cursor;candidate<=end;candidate=candidate.AddDays(1))
