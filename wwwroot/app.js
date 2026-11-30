@@ -30,7 +30,7 @@ function data() {
 async function api(path, body) { const res=await fetch(path,body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}); const result=await res.json().catch(()=>({})); if(!res.ok) throw Error(result.error || (res.status===404?'Request not found or access code incorrect.':'Request failed ('+res.status+').')); return result; }
 const money=(n,q)=>new Intl.NumberFormat(undefined,{minimumFractionDigits:q.decimals,maximumFractionDigits:q.decimals}).format(n)+' '+q.currency;
 function renderTotals(container,t,q){container.replaceChildren(); const rows=[['Materials',t.materials],['Labour / other',t.other],['Waste',t.waste],['Overhead',t.overhead],['Contingency',t.contingency],['Profit markup',t.profit],['Subtotal',t.subtotal],...t.taxes.map(x=>[x.name,x.amount]),['Total',t.total]];for(const [label,value] of rows){const r=el('div');r.className='amount'+(label==='Total'?' grand':'');r.append(el('span',label),el('strong',money(value,q)));container.append(r);}}
-async function calculate(save=false){if(!form.reportValidity())return;if([...lines.rows].some(r=>r.querySelectorAll('input')[3].value===''))throw Error('Fill in missing unit costs before calculating.');const q=data();const t=await api('/api/calculate',q);renderTotals(document.querySelector('#totals'),t,q);if(save){const r=await api('/api/projects',project());$('trackId').value=r.id;$('trackToken').value=r.token;status.textContent='Submitted for company review. Copy your request ID and private access code from Track your request.';$('tracking').textContent='Request pending. Store your code securely.';}else status.textContent='Preliminary estimate only.';return {q,t};}
+async function calculate(save=false){if(!form.reportValidity())return;if([...lines.rows].some(r=>r.querySelectorAll('input')[3].value===''))throw Error('Fill in missing unit costs before calculating.');const q=data();const t=await api('/api/calculate',q);renderTotals(document.querySelector('#totals'),t,q);const budget=Number($('budget').value);$('budgetNotice').textContent=budget>0?(t.total>budget?'Over budget by '+money(t.total-budget,q)+'. Review optional work and supplier alternatives.':'Within budget; remaining '+money(budget-t.total,q)):'No budget specified.';if(save){const r=await api('/api/projects',project());$('trackId').value=r.id;$('trackToken').value=r.token;status.textContent='Submitted for company review. Copy your request ID and private access code from Track your request.';$('tracking').textContent='Request pending. Store your code securely.';}else status.textContent='Preliminary estimate only.';return {q,t};}
 function error(e){status.textContent=e.message;}
 form.onsubmit=e=>{e.preventDefault();calculate().catch(error);};
 document.querySelector('#save').onclick=()=>calculate(true).catch(error);
@@ -58,6 +58,20 @@ function intake(stage, selectedScope = '') {
   const q = data();
   return {country:q.country,language:q.language,description:q.description,currency:q.currency,
     location:$('location').value.trim(),answers:JSON.stringify({clarificationRounds, responses:answers}),selectedScope,stage};
+}
+function applyConstraints(r){
+  if(Number.isInteger(r.maxWorkers)&&r.maxWorkers>=1&&r.maxWorkers<=100)$('maxWorkers').value=r.maxWorkers;
+  if(typeof r.budget==='number'&&Number.isFinite(r.budget)&&r.budget>0)$('budget').value=r.budget;
+  const iso=v=>typeof v==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(v);
+  if(iso(r.earliest))$('earliest').value=r.earliest;
+  if(iso(r.deadline))$('deadline').value=r.deadline;
+  else if(Number.isInteger(r.desiredWorkingDays)&&r.desiredWorkingDays>0&&r.desiredWorkingDays<=365){
+    let d=new Date($('earliest').value+'T12:00:00Z'),left=r.desiredWorkingDays;
+    if(!isNaN(d.getTime())){while(left>0){if(d.getUTCDay()!==0&&d.getUTCDay()!==6)left--;if(left)d.setUTCDate(d.getUTCDate()+1);} $('deadline').value=d.toISOString().slice(0,10);}
+  }
+  if(r.projectLocation&&normalizeText(r.projectLocation)!==normalizeText($('location').value)){
+    if(!$('location').value.trim()||confirm('Use project location suggested by analysis: '+r.projectLocation+'?'))$('location').value=r.projectLocation;
+  }
 }
 function collectAnswers() {
   for (const row of $('questions').children) {
@@ -104,7 +118,8 @@ async function plan(button, reset) {
       return true;
     });
     clarificationRounds=nextRound;
-    planInput=request;
+    applyConstraints(r);
+    planInput={...request,location:$('location').value.trim()};
     const notes=[r.summary,...r.warnings];
     if(clarificationRounds>=2 && r.packages.length && pending.length){
       notes.push('Clarification limit reached. Remaining information must be verified before company approval: '+pending.map(q=>q.prompt).join('; '));
@@ -141,7 +156,7 @@ function link(label,url){const a=el('a',label);a.href=url;a.target='_blank';a.re
 $('matchSuppliers').onclick=async()=>{try{const [suppliers,products]=await Promise.all([api('/api/suppliers'),api('/api/products')]);const out=$('matches');out.replaceChildren();const q=data();const location=$('location').value.trim()+' '+q.country;for(const item of q.lines.filter(x=>x.material&&x.name)){const card=el('div');card.className='package';card.append(el('strong',item.name));const matches=suppliers.filter(s=>(s.area.toLowerCase()==='worldwide'||location.toLowerCase().includes(s.area.toLowerCase()))&&s.keywords.toLowerCase().split(',').some(k=>k.trim()&&item.name.toLowerCase().includes(k.trim())));for(const s of matches){const p=el('p',s.name+(s.sponsored?' · Sponsored':'')+' · '+s.area+' ');if(/^https:\/\//i.test(s.website))p.append(link('Visit supplier',s.website));card.append(p);for(const offer of products.filter(o=>o.supplierId===s.id&&o.currency===q.currency&&(o.name.toLowerCase().includes(item.name.toLowerCase())||item.name.toLowerCase().includes(o.name.toLowerCase())))){const p=el('p',`${offer.name}: ${offer.price} ${offer.currency}/${offer.unit} · ${offer.available?'Recorded available':'Recorded unavailable'} · checked ${offer.checkedOn} `);if(/^https:\/\//i.test(offer.url))p.append(link('Product',offer.url));card.append(p);}}if(!matches.length)card.append(el('p','No matching registered supplier.'));const query=encodeURIComponent(item.name+' supplier '+location);card.append(link('Search web','https://www.google.com/search?q='+query),el('span',' · '),link('Search maps','https://www.google.com/maps/search/?api=1&query='+query));out.append(card);}}catch(e){$('matches').textContent=e.message;}};
 function addCrew(n={}){const row=el('div');row.className='tax';const trade=input(n.trade||'');trade.placeholder='Trade (e.g. Electrician)';const count=input(n.workers||1,'number');count.min=1;const days=input(n.days||1,'number');days.min=1;row.append(trade,count,days,removeButton(row));$('crew').append(row);}
 $('addCrew').onclick=()=>addCrew();
-function project(){return {customer:field('client').value,email:$('email').value,location:$('location').value,quote:data(),workforce:[...$('crew').children].map(r=>{const [t,w,d]=r.querySelectorAll('input');return {trade:t.value,workers:Number(w.value),days:Number(d.value)};}),maxWorkers:Number($('maxWorkers').value),earliest:$('earliest').value,deadline:$('deadline').value||null};}
+function project(){return {customer:field('client').value,email:$('email').value,location:$('location').value,quote:data(),workforce:[...$('crew').children].map(r=>{const [t,w,d]=r.querySelectorAll('input');return {trade:t.value,workers:Number(w.value),days:Number(d.value)};}),budget:Number($('budget').value)||null,maxWorkers:Number($('maxWorkers').value),earliest:$('earliest').value,deadline:$('deadline').value||null};}
 $('preview').onclick=async()=>{try{const r=await api('/api/preview',project());$('schedule').textContent=r.feasible?`${r.start} to ${r.end} · registered crew cost ${r.labourCost} ${data().currency}. Provisional only; company approval required.`:r.message;}catch(e){$('schedule').textContent=e.message;}};
 $('track').onclick=async()=>{try{if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test($('trackId').value.trim())||!/^[0-9a-f]{64}$/i.test($('trackToken').value.trim()))throw Error('Enter the 36-character request ID and 64-character access code.');const r=await api('/api/track',{id:$('trackId').value.trim(),token:$('trackToken').value.trim().toUpperCase()});$('tracking').replaceChildren(el('h3',r.status),el('p',r.start?`${r.start} to ${r.end}`:'No confirmed schedule yet.'));renderTotals($('tracking'),r.totals,r.quote);const h=el('h3',r.status+' · '+(r.start?`${r.start} to ${r.end}`:'No confirmed schedule'));$('tracking').prepend(h);}catch(e){$('tracking').textContent=e.message;}};
 // Print uses the current server-calculated totals, not stale browser values.
