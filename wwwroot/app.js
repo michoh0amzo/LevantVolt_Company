@@ -36,16 +36,19 @@ document.querySelector('#save').onclick=()=>calculate(true).catch(error);
 document.querySelector('#add').onclick=()=>addLine();
 // The planner separates clarification, scope selection and pricing.
 const $ = id => document.getElementById(id);
-let answers = [], packages = [], planInput = null;
+let answers = [], packages = [], planInput = null, clarificationRounds = 0;
+const normalizeQuestion = value => String(value ?? '').normalize('NFKD').replace(/\p{Diacritic}/gu, '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
 function intake(stage, selectedScope = '') {
   const q = data();
   return {country:q.country,language:q.language,description:q.description,currency:q.currency,
-    location:$('location').value.trim(),answers:JSON.stringify(answers),selectedScope,stage};
+    location:$('location').value.trim(),answers:JSON.stringify({clarificationRounds, responses:answers}),selectedScope,stage};
 }
 function collectAnswers() {
   for (const row of $('questions').children) {
     const answer = row.querySelector('input').value.trim() || 'Unknown';
-    answers.push({question:row.dataset.prompt,answer});
+    const previous = answers.find(a => normalizeQuestion(a.question) === normalizeQuestion(row.dataset.prompt));
+    if (previous) previous.answer = answer;
+    else answers.push({question:row.dataset.prompt,answer});
   }
 }
 function showQuestions(questions) {
@@ -68,13 +71,31 @@ function showPackages(items) {
 async function plan(button, reset) {
   button.disabled=true;
   try {
-    if(reset){answers=[]; showQuestions([]); showPackages([]); $('planNotes').textContent='';}
+    if(reset){answers=[]; clarificationRounds=0; planInput=null; showQuestions([]); showPackages([]); $('planNotes').textContent='';}
     else collectAnswers();
+    const nextRound = reset ? 0 : clarificationRounds + 1;
     const request=intake('plan');
+    request.answers=JSON.stringify({clarificationRounds:nextRound,responses:answers});
     if(!request.description || !request.country || !/^[A-Z]{3}$/.test(request.currency)) throw Error('Enter a project, country and three-letter currency.');
     $('advice').textContent='Analyzing project requirements…';
-    const r=await api('/api/intake',request); planInput=request;
-    $('advice').textContent=[r.summary,...r.warnings].join('\n'); showQuestions(r.questions); showPackages(r.packages);
+    const r=await api('/api/intake',request);
+    const answered = new Set(answers.map(a => normalizeQuestion(a.question)));
+    const seen = new Set();
+    const pending = r.questions.filter(q => {
+      const key = normalizeQuestion(q.prompt);
+      if (!key || answered.has(key) || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+    clarificationRounds=nextRound;
+    planInput=request;
+    const notes=[r.summary,...r.warnings];
+    if(clarificationRounds>=2 && r.packages.length && pending.length){
+      notes.push('Clarification limit reached. Remaining information must be verified before company approval: '+pending.map(q=>q.prompt).join('; '));
+    }
+    $('advice').textContent=notes.join('\n');
+    showQuestions(clarificationRounds>=2 && r.packages.length ? [] : pending);
+    showPackages(r.packages);
   } catch(e){$('advice').textContent=e.message;} finally{button.disabled=false;}
 }
 $('ai').onclick=e=>plan(e.currentTarget,true);
@@ -89,13 +110,13 @@ $('estimate').onclick=async e=>{
     const request=intake('estimate',JSON.stringify(selected));
     if(!planInput || ['description','country','currency','location','language'].some(k=>request[k]!==planInput[k]))throw Error('Project details changed. Analyze the project again first.');
     $('planNotes').textContent='Estimating selected scope…'; const r=await api('/api/intake',request);
-    if(r.questions.length){showQuestions(r.questions); $('planNotes').textContent='More information is needed. Refine the analysis above.';return;}
+    if(r.questions.length){$('planNotes').textContent='Unresolved information: '+r.questions.map(q=>q.prompt).join('; ')+'. Review before company approval.'; if(!r.lines.length)return;}
     if(!r.lines.length)throw Error('No estimate items returned. Review your scope.');
     if(lines.rows.length && !confirm('Replace the current estimate rows with the selected project scope?'))return;
     lines.replaceChildren();
     for(const item of r.lines){addLine(item);const row=lines.lastElementChild;row.title=item.basis || 'AI planning allowance; verify locally'; if(item.unitCost==null)row.querySelectorAll('input')[3].value='';}
     if(r.workforce?.length){$('crew').replaceChildren();r.workforce.forEach(addCrew);}
-    $('planNotes').textContent=[r.summary,r.schedule,...r.warnings,'AI prices are unverified planning allowances. Fill in missing unit costs and verify every quantity and price.'].filter(Boolean).join('\n');
+    $('planNotes').textContent=[r.summary,r.schedule,...r.warnings,...r.questions.map(q=>'To verify: '+q.prompt),'AI prices are unverified planning allowances. Fill in missing unit costs and verify every quantity and price.'].filter(Boolean).join('\n');
     $('lines').scrollIntoView({behavior:'smooth',block:'center'});
   }catch(err){$('planNotes').textContent=err.message;}finally{b.disabled=false;}
 };
