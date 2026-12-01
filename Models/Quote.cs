@@ -12,8 +12,8 @@ public record TaxTotal(string Name, decimal Amount);
 public record Intake(string Country, string Language, string Description, string Currency = "USD",
     string Location = "", string Answers = "", string SelectedScope = "", string Stage = "plan");
 public record ProjectQuestion(string Id, string Prompt, string Hint);
-public record WorkPackage(string Name, string Description, bool Essential, List<string> Details);
+public record WorkPackage(string Name, string Description, bool Essential, List<string> Details, string? Id=null, List<string>? DependsOn=null);
 public record Suggestion(string Name, string Unit, decimal Quantity, bool Material,
     decimal? UnitCost = null, string Category = "", string Basis = "", bool Labour = false);
 public record IntakeResult(string Summary, List<Suggestion> Lines, List<ProjectQuestion> Questions,
-    List<WorkPackage> Packages, List<string> Warnings, string Schedule = "", List<TradeNeed>? Workforce = null);
+    List<WorkPackage> Packages, List<string> Warnings, string Schedule = "", List<TradeNeed>? Workforce = null, int? MaxWorkers = null, decimal? Budget = null, string? Earliest = null, string? Deadline = null, int? DesiredWorkingDays = null, string? ProjectLocation = null);

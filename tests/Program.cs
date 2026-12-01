@@ -1,0 +1,25 @@
+using LevantVolt.Models;
+using LevantVolt.Services;
+void Check(bool ok,string label){if(!ok)throw new Exception("FAIL: "+label);Console.WriteLine("PASS: "+label);}
+var monday=new DateOnly(2026,12,7);
+var workers=new List<Worker>{new(){Id=1,Trade="Electrician",DailyRate=100},new(){Id=2,Trade="Painter",DailyRate=80},new(){Id=3,Trade="Electrician",DailyRate=110}};
+var tasks=new List<TradeNeed>{new("Electrician",1,2,"a",[]),new("Painter",1,2,"b",[])};
+var p=SchedulingService.Plan(workers,[],tasks,2,monday,null,monday);
+Check(p.Feasible&&p.End==monday.AddDays(1)&&p.LabourCost==360,"Parallel tasks and labour");
+p=SchedulingService.Plan(workers,[],tasks,1,monday,null,monday);
+Check(p.Feasible&&p.End==monday.AddDays(3),"Crew cap");
+p=SchedulingService.Plan(workers,[],[new("Electrician",1,2,"a",[]),new("Painter",1,1,"b",["a"])],2,monday,null,monday);
+Check(p.Feasible&&p.End==monday.AddDays(2),"Predecessor ordering");
+p=SchedulingService.Plan(workers,[new(){WorkerId=1,Day=monday}],tasks,2,monday,null,monday,[1,2,3,4,5],[monday.AddDays(1)]);
+Check(p.Feasible&&p.End==monday.AddDays(2)&&p.Assignments.All(a=>a.Day!=monday.AddDays(1)&&a.WorkerId!=1),"Booked worker and holiday");
+p=SchedulingService.Plan(workers,[],[new("Electrician",1,1,"a",["b"]),new("Painter",1,1,"b",["a"])],2,monday,null,monday);
+Check(!p.Feasible,"Cycle rejected");
+p=SchedulingService.Plan(workers,[],[new("Electrician",1,1,"a",["missing"])],2,monday,null,monday);
+Check(!p.Feasible,"Unknown predecessor rejected");
+p=SchedulingService.Plan(workers,[],[new("Electrician",1,2),new("Painter",1,2)],2,monday,null,monday);
+Check(p.Feasible&&p.End==monday.AddDays(3),"Legacy sequential behaviour");
+p=SchedulingService.Plan(workers,[],[new("Electrician",1,2,"a",[]),new("Electrician",2,2,"b",[])],3,monday,null,monday);
+Check(p.Feasible&&p.Assignments.Select(a=>(a.WorkerId,a.Day)).Distinct().Count()==p.Assignments.Count,"No duplicate reservations");
+var q=new Quote("Demo","Canada","CAD","English","Test","Test",[new("Material","unit",2,100),new("Labour","day",1,100,false,true)],5,0,0,0,[new("Tax",10)]);
+Check(PricingService.Calculate(q).Total==341,"Pricing and tax");
+Console.WriteLine("All planner checks passed.");

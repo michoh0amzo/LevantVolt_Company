@@ -1,11 +1,11 @@
 namespace LevantVolt.Models;
 
-public record CompanySettings(string Name="Your company", string Country="", string Currency="USD", string Language="English", decimal Waste=0, decimal Overhead=0, decimal Contingency=0, decimal Profit=0, List<Tax>? Taxes=null, int Decimals=2, string TimeZone="UTC");
-public record TradeNeed(string Trade, int Workers, int Days);
+public record CompanySettings(string Name="Your company", string Country="", string Currency="USD", string Language="English", decimal Waste=0, decimal Overhead=0, decimal Contingency=0, decimal Profit=0, List<Tax>? Taxes=null, int Decimals=2, string TimeZone="UTC", List<int>? WorkingDays=null, List<DateOnly>? Holidays=null);
+public record TradeNeed(string Trade, int Workers, int Days, string? TaskId=null, List<string>? DependsOn=null);
 public record WorkerInput(string Name, string Trade, decimal DailyRate, bool Active=true);
 public record SupplierInput(string Name, string Area, string Keywords, string Website, bool Sponsored=false);
 public record ProductInput(int SupplierId, string Name, string Unit, decimal Price, string Currency, string Url, bool Available, string CheckedOn);
-public record ProjectInput(string Customer, string Email, string Location, Quote Quote, List<TradeNeed> Workforce, int MaxWorkers, DateOnly Earliest, DateOnly? Deadline);
+public record ProjectInput(string Customer, string Email, string Location, Quote Quote, List<TradeNeed> Workforce, int MaxWorkers, DateOnly Earliest, DateOnly? Deadline, decimal? Budget = null);
 public record Assignment(int WorkerId, string Trade, DateOnly Day, decimal DailyRate);
 public record ScheduleResult(bool Feasible, string Message, DateOnly? Start, DateOnly? End, List<Assignment> Assignments, decimal LabourCost);
 public record ApprovalInput(Quote Quote, List<TradeNeed> Workforce, int MaxWorkers, DateOnly Earliest, DateOnly? Deadline);
