@@ -105,6 +105,6 @@ Local loopback access is intentional. Administrator authentication uses a config
 
 ## Author
 
-Sharbel Hamzo | Mechatronics Engineering & IT
+Michel Hamzo | Full-Stack Software Engineer
 
-[LinkedIn](https://www.linkedin.com/in/sharbel-hamzo-eng-217a40227/)
+[LinkedIn](https://www.linkedin.com/in/micho-hamzo-62a8b7238/)
